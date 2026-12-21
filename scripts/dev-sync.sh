@@ -22,6 +22,9 @@ runtime="$home/runtimes/$name"
 grep -q -- "-L$rust_lib_dir" "$obj/Makefile" || { log "configured without the Rust libraries, run scripts/build.sh"; exit 1; }
 
 export DYLD_FALLBACK_LIBRARY_PATH="$deps/lib"
+# A GCC PE build needs GCC's binutils ahead of llvm-mingw for winebuild (see build.sh).
+pe_cc="$(sed -n 's/^x86_64_CC = \(ccache \)\{0,1\}//p' "$obj/Makefile")"
+case "$pe_cc" in /*) PATH="$(dirname "$pe_cc"):$PATH"; export PATH ;; esac
 if command -v ccache >/dev/null 2>&1; then
     export CCACHE_DIR="${CCACHE_DIR:-$root/.ccache}" CCACHE_BASEDIR="${CCACHE_BASEDIR:-$root}"
     export CCACHE_SLOPPINESS="${CCACHE_SLOPPINESS:-time_macros,include_file_mtime,include_file_ctime,file_stat_matches}"
