@@ -195,6 +195,7 @@ extern SECTION_IMAGE_INFORMATION main_image_info;
 extern int main_argc;
 extern char **main_argv;
 extern WCHAR **main_wargv;
+extern const char *kadeh_program_name(void);
 extern const WCHAR system_dir[];
 extern unsigned int supported_machines_count;
 extern USHORT supported_machines[8];

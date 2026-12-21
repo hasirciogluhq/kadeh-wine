@@ -384,16 +384,26 @@ void prepend_dll_path(const char *path)
         dll_path_maxlen = path_len;
 }
 
-/* kadeh: true when the program this process runs (main_argv[1], a unix or Windows path)
- * has a file name listed in WINEDLLPATH_PREPEND_EXCLUDE (colon-separated, any case). */
-static BOOL prepend_excluded(void)
+/* kadeh: the file name of the program this process runs, from main_argv[1] (a unix or
+ * Windows path, before rebuild_argv), or NULL. */
+const char *kadeh_program_name(void)
 {
-    const char *list = getenv( "WINEDLLPATH_PREPEND_EXCLUDE" ), *prog, *p, *name;
-    size_t len;
+    const char *prog, *p, *name;
 
-    if (!list || !*list || main_argc < 2 || !(prog = main_argv[1])) return FALSE;
+    if (main_argc < 2 || !(prog = main_argv[1])) return NULL;
     name = prog;
     for (p = prog; *p; p++) if (*p == '/' || *p == '\\') name = p + 1;
+    return name;
+}
+
+/* kadeh: true when the program's file name is listed in WINEDLLPATH_PREPEND_EXCLUDE
+ * (colon-separated, any case). */
+static BOOL prepend_excluded(void)
+{
+    const char *list = getenv( "WINEDLLPATH_PREPEND_EXCLUDE" ), *name;
+    size_t len;
+
+    if (!list || !*list || !(name = kadeh_program_name())) return FALSE;
     len = strlen( name );
     while (*list)
     {

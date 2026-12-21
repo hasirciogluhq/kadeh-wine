@@ -2002,6 +2002,29 @@ static RTL_USER_PROCESS_PARAMETERS *build_initial_params( void **module )
 /*************************************************************************
  *		init_startup_info
  */
+/* kadeh: arguments to append to this program's command line, from WINE_APPEND_CMDLINE:
+ * rules "file.exe=args" separated by '|', file name matched in any case. */
+static const char *append_cmdline_args( size_t *len )
+{
+    const char *rules = getenv( "WINE_APPEND_CMDLINE" ), *name, *eq, *end;
+    size_t name_len;
+
+    if (!rules || !(name = kadeh_program_name())) return NULL;
+    name_len = strlen( name );
+    for (; *rules; rules = end + 1)
+    {
+        if (!(end = strchr( rules, '|' ))) end = rules + strlen( rules );
+        eq = memchr( rules, '=', end - rules );
+        if (eq && eq - rules == name_len && !strncasecmp( rules, name, name_len ) && eq + 1 < end)
+        {
+            *len = end - (eq + 1);
+            return eq + 1;
+        }
+        if (!*end) break;
+    }
+    return NULL;
+}
+
 void init_startup_info(void)
 {
     WCHAR *src, *dst, *env;
@@ -2012,6 +2035,8 @@ void init_startup_info(void)
     struct startup_info_data *info;
     UNICODE_STRING nt_name;
     USHORT machine;
+    size_t append_len = 0;
+    const char *append = append_cmdline_args( &append_len );
 
     if (!startup_info_size)
     {
@@ -2045,6 +2070,7 @@ void init_startup_info(void)
             + info->dllpath_len + sizeof(WCHAR)
             + info->imagepath_len + sizeof(WCHAR)
             + info->cmdline_len + sizeof(WCHAR)
+            + (append_len + 1) * sizeof(WCHAR)
             + info->title_len + sizeof(WCHAR)
             + info->desktop_len + sizeof(WCHAR)
             + info->shellinfo_len + sizeof(WCHAR)
@@ -2086,6 +2112,16 @@ void init_startup_info(void)
     if (info->dllpath_len) copy_unicode_string( &src, &dst, &params->DllPath, info->dllpath_len );
     copy_dos_path_string( &src, &dst, &params->ImagePathName, &nt_name, info->imagepath_len );
     copy_unicode_string( &src, &dst, &params->CommandLine, info->cmdline_len );
+    if (append)
+    {
+        /* overwrite the terminating null with " args" */
+        dst = params->CommandLine.Buffer + params->CommandLine.Length / sizeof(WCHAR);
+        *dst++ = ' ';
+        dst += ntdll_umbstowcs( append, append_len, dst, append_len );
+        *dst++ = 0;
+        params->CommandLine.Length = (dst - 1 - params->CommandLine.Buffer) * sizeof(WCHAR);
+        params->CommandLine.MaximumLength = params->CommandLine.Length + sizeof(WCHAR);
+    }
     copy_unicode_string( &src, &dst, &params->WindowTitle, info->title_len );
     copy_unicode_string( &src, &dst, &params->Desktop, info->desktop_len );
     copy_unicode_string( &src, &dst, &params->ShellInfo, info->shellinfo_len );
