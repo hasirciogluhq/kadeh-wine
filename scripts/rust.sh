@@ -12,13 +12,8 @@ build_rust() {
         rustup target add "$rust_target"
     fi
     log "cargo build ($rust_target)"
+    # No nm check here: Xcode's nm cannot read the bitcode that rustc's newer LLVM embeds in
+    # the std objects of the archive and then lists nothing. ld only pulls the members it
+    # needs, and our own object has no undefined symbols, so the link is not affected.
     (cd "$root" && cargo build -q --release --locked -p kadeh-winemac --target "$rust_target")
-    # Fail here, not at the winemac.so link, when the archive lacks the C entry points.
-    # nm exits non-zero on the std objects' embedded bitcode, so its status is ignored.
-    local syms
-    syms="$(nm -g "$rust_lib_dir/libkadeh_winemac.a" 2>/dev/null || true)"
-    if ! grep -q ' T _kadeh_mouse_accum_push$' <<<"$syms"; then
-        log "libkadeh_winemac.a has no _kadeh_mouse_accum_push ($(rustc --version))"
-        return 1
-    fi
 }
