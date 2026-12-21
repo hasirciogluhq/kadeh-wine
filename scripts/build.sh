@@ -6,6 +6,11 @@ source "$(dirname "$0")/lib.sh"
 launcher=""
 if command -v ccache >/dev/null 2>&1; then
     launcher="ccache "
+    # Paths relative to the checkout, so the cache survives moving or recloning it.
+    export CCACHE_DIR="${CCACHE_DIR:-$root/.ccache}"
+    export CCACHE_BASEDIR="${CCACHE_BASEDIR:-$root}"
+    export CCACHE_SLOPPINESS="${CCACHE_SLOPPINESS:-time_macros,include_file_mtime,include_file_ctime,file_stat_matches}"
+    export CCACHE_COMPILERCHECK="${CCACHE_COMPILERCHECK:-content}"
 fi
 
 export PKG_CONFIG_PATH="$deps/lib/pkgconfig"

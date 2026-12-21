@@ -106,8 +106,15 @@ jobs:
       - name: Smoke test
         run: |
           export WINEPREFIX="$RUNNER_TEMP/prefix" WINEDEBUG=-all DYLD_FALLBACK_LIBRARY_PATH="$PWD/build/deps/lib"
+          ls -la build/dist/bin build/dist/lib/wine
+          ls build/dist/lib/wine/x86_64-windows | wc -l
+          ls -la build/dist/lib/wine/x86_64-windows/kernel32.dll build/dist/lib/wine/x86_64-unix/ntdll.so || true
           build/dist/bin/wine --version
-          build/dist/bin/wine wineboot --init
+          if ! build/dist/bin/wine wineboot --init; then
+            rm -rf "$WINEPREFIX"
+            WINEDEBUG=warn+module,err+all,+loaddll build/dist/bin/wine wineboot --init 2>&1 | grep -v -i "vk_\|mvk" | head -60
+            exit 1
+          fi
           build/dist/bin/wine cmd /c ver
           build/dist/bin/wineserver -k || true
 
