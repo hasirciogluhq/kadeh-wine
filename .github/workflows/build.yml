@@ -103,20 +103,41 @@ jobs:
           path: .ccache
           key: ccache-${{ runner.arch }}-${{ hashFiles('upstream.toml') }}-${{ github.run_id }}
 
+      # The runner has no one to answer the Mono and Gecko install dialogs, so they are
+      # disabled. Every Wine command has a time limit, and the log goes to a file that is
+      # printed on failure, so a hang cannot keep the job running for hours.
       - name: Smoke test
+        timeout-minutes: 20
+        env:
+          WINEDLLOVERRIDES: mscoree,mshtml=
         run: |
-          export WINEPREFIX="$RUNNER_TEMP/prefix" WINEDEBUG=-all DYLD_FALLBACK_LIBRARY_PATH="$PWD/build/deps/lib"
-          ls -la build/dist/bin build/dist/lib/wine
-          ls build/dist/lib/wine/x86_64-windows | wc -l
-          ls -la build/dist/lib/wine/x86_64-windows/kernel32.dll build/dist/lib/wine/x86_64-unix/ntdll.so || true
+          export WINEPREFIX="$RUNNER_TEMP/prefix" DYLD_FALLBACK_LIBRARY_PATH="$PWD/build/deps/lib"
+          export WINEDEBUG=err+all,warn+module,+loaddll,+process MVK_CONFIG_LOG_LEVEL=0
+          # limit SECONDS CMD...: kill CMD after SECONDS. Pure bash: a SIP-protected helper
+          # such as perl would drop DYLD_FALLBACK_LIBRARY_PATH on the way to Wine.
+          limit() {
+            local t=$1; shift
+            "$@" & local pid=$!
+            ( sleep "$t"; kill -9 "$pid" 2>/dev/null ) & local watch=$!
+            local s=0; wait "$pid" || s=$?
+            kill "$watch" 2>/dev/null || true
+            return "$s"
+          }
+          log="$RUNNER_TEMP/wine.log"
           build/dist/bin/wine --version
-          if ! build/dist/bin/wine wineboot --init; then
-            rm -rf "$WINEPREFIX"
-            WINEDEBUG=warn+module,err+all,+loaddll build/dist/bin/wine wineboot --init 2>&1 | grep -v -i "vk_\|mvk" | head -60
+          status=0
+          limit 600 build/dist/bin/wine wineboot --init >"$log" 2>&1 || status=$?
+          [ "$status" = 0 ] && { limit 120 build/dist/bin/wine cmd /c ver >>"$log" 2>&1 || status=$?; }
+          limit 30 build/dist/bin/wineserver -k || true
+          if [ "$status" != 0 ]; then
+            echo "wine failed with status $status; log has $(wc -l <"$log") lines"
+            grep -n "kernel32\|err:\|could not\|process:" "$log" | head -150 || true
+            echo "--- last 80 lines"
+            tail -80 "$log"
+            ls "$WINEPREFIX/drive_c/windows/system32" | wc -l
+            ls "$WINEPREFIX/drive_c/windows/syswow64" 2>/dev/null | wc -l
             exit 1
           fi
-          build/dist/bin/wine cmd /c ver
-          build/dist/bin/wineserver -k || true
 
       - name: Package
         env:
