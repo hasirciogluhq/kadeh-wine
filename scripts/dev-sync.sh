@@ -36,6 +36,7 @@ if [ -f "$so" ] && [ "$rust_lib_dir/libkadeh_winemac.a" -nt "$so" ]; then rm -f 
 log "make ${*:-all}"
 make -C "$obj" -j"$jobs" -s "$@"
 make -C "$obj" -s install-lib >/dev/null
+fix_wineserver_refs "$dist"
 [ -e "$dist/bin/wine" ] || ln -s ../lib/wine/x86_64-unix/wine "$dist/bin/wine"
 
 find_gptk() {

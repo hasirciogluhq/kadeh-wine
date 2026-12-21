@@ -2,7 +2,7 @@
 # Build dependencies into $deps (build/deps) without Homebrew: Homebrew has no x86_64
 # bottles any more and builds from source, which takes far too long.
 # - prebuilt: ccache, llvm-mingw (PE compiler), MoltenVK
-# - from source: bison, gmp, nettle, libtasn1, gnutls, freetype (shared, minimal features)
+# - from source: bison, gmp, nettle, libtasn1, gnutls, freetype, libinotify (shared, minimal features)
 # Each step leaves a stamp, so a rerun (or a restored CI cache) skips finished steps.
 source "$(dirname "$0")/lib.sh"
 
@@ -108,6 +108,12 @@ autotools gnutls https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.14.tar.
 autotools freetype https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz \
     93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5 \
     --without-harfbuzz --without-png --without-brotli --without-bzip2 --with-zlib=yes
+
+# inotify on top of kqueue. Without it wineserver has no directory change notifications
+# (ReadDirectoryChangesW), and Steam's UI never gets past "loading user data".
+autotools libinotify https://github.com/libinotify-kqueue/libinotify-kqueue/releases/download/20240724/libinotify-20240724.tar.gz \
+    5cc3fb7af407b17b7daa871cc98bb882716c4b5c296fadfb66bfe86c37cc599c \
+    ac_cv_func_fdclosedir=no  # in the SDK since macOS 26.4, above our deployment target
 
 # A cross build runs Wine's sfnt2fon on the build machine, which needs a native FreeType.
 if [ "$cross" = 1 ]; then
