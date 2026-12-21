@@ -35,9 +35,14 @@ if [ "$cross" = 1 ]; then
     tools_args=(--with-wine-tools="$tools")
 fi
 
+build_rust
+
 mkdir -p "$obj"
 cd "$obj"
-if [ ! -f Makefile ] || [ "${RECONFIGURE:-0}" = 1 ]; then
+# A build configured before the Rust libraries existed lacks their -L path.
+reconfigure="${RECONFIGURE:-0}"
+[ -f Makefile ] && ! grep -q -- "-L$rust_lib_dir" Makefile && reconfigure=1
+if [ ! -f Makefile ] || [ "$reconfigure" = 1 ]; then
     log "configure"
     # Xcode's clang by absolute path: llvm-mingw on PATH ships its own `clang`.
     "$src/configure" \
@@ -72,19 +77,17 @@ if [ ! -f Makefile ] || [ "${RECONFIGURE:-0}" = 1 ]; then
         CXX="${launcher}${host_cxx}" \
         OBJC="${launcher}${host_cc}" \
         CPPFLAGS="-I$deps/include" \
-        LDFLAGS="-L$deps/lib" \
+        LDFLAGS="-L$deps/lib -L$rust_lib_dir" \
         x86_64_CC="${launcher}x86_64-w64-mingw32-clang" \
         i386_CC="${launcher}i686-w64-mingw32-clang"
 fi
 
-build_rust
-
 log "make -j$jobs"
-make -j"$jobs" -s "${rust_make_args[@]}"
+make -j"$jobs" -s
 
 log "install to $dist"
 rm -rf "$dist"
-make install -s "${rust_make_args[@]}" >/dev/null
+make install -s >/dev/null
 # The vendor tree installs the loader only as lib/wine/x86_64-unix/wine; kadeh starts bin/wine.
 [ -e "$dist/bin/wine" ] || ln -s ../lib/wine/x86_64-unix/wine "$dist/bin/wine"
 "$dist/bin/wine" --version

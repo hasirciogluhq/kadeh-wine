@@ -19,6 +19,7 @@ home="${KADEH_HOME:-$HOME/Library/Application Support/kadeh}"
 runtime="$home/runtimes/$name"
 
 [ -f "$obj/Makefile" ] || { log "no build in $obj, run scripts/build.sh first"; exit 1; }
+grep -q -- "-L$rust_lib_dir" "$obj/Makefile" || { log "configured without the Rust libraries, run scripts/build.sh"; exit 1; }
 
 export DYLD_FALLBACK_LIBRARY_PATH="$deps/lib"
 if command -v ccache >/dev/null 2>&1; then
@@ -30,11 +31,11 @@ fi
 build_rust
 # Wine's makefiles do not track the Rust library; relink winemac.so when it changed.
 so="$obj/dlls/winemac.drv/winemac.so"
-[ -f "$so" ] && [ "$winemac_lib" -nt "$so" ] && rm -f "$so"
+if [ -f "$so" ] && [ "$rust_lib_dir/libkadeh_winemac.a" -nt "$so" ]; then rm -f "$so"; fi
 
 log "make ${*:-all}"
-make -C "$obj" -j"$jobs" -s "${rust_make_args[@]}" "$@"
-make -C "$obj" -s "${rust_make_args[@]}" install-lib >/dev/null
+make -C "$obj" -j"$jobs" -s "$@"
+make -C "$obj" -s install-lib >/dev/null
 [ -e "$dist/bin/wine" ] || ln -s ../lib/wine/x86_64-unix/wine "$dist/bin/wine"
 
 find_gptk() {
