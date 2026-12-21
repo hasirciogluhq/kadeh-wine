@@ -10,7 +10,6 @@ CCACHE_VER=4.14.4
 LLVM_MINGW_VER=20261215
 MOLTENVK_VER=1.4.2
 
-jobs="${JOBS:-$(sysctl -n hw.ncpu)}"
 mkdir -p "$deps"/{bin,lib,include} "$cache"
 export PKG_CONFIG_PATH="$deps/lib/pkgconfig"
 export CPPFLAGS="-I$deps/include"
@@ -32,17 +31,22 @@ fetch() {
 done_step() { [ -f "$deps/.stamp-$1" ]; }
 mark() { touch "$deps/.stamp-$1"; }
 
-# autotools NAME URL SHA256 [configure args...]
+# autotools NAME URL SHA256 [configure args...]: an x86_64 library (cross-built on arm64).
+# With NATIVE=1 it is a build-machine tool instead (bison): under Rosetta it cannot run xcrun.
 autotools() {
     local name="$1" url="$2" sha="$3"
     shift 3
     done_step "$name" && return
     log "building $name"
     local tarball work
+    local -a target=(${host_args[@]+"${host_args[@]}"} CC="$host_cc" CXX="$host_cxx")
+    if [ "${NATIVE:-0}" = 1 ]; then
+        target=(CC=/usr/bin/clang CXX=/usr/bin/clang++)
+    fi
     tarball="$(fetch "$url" "$sha")"
     work="$(mktemp -d)"
     tar -xf "$tarball" -C "$work" --strip-components 1
-    (cd "$work" && ./configure --prefix="$deps" --enable-shared --disable-static "$@" >/dev/null &&
+    (cd "$work" && ./configure --prefix="${PREFIX:-$deps}" --enable-shared --disable-static "${target[@]}" "$@" >/dev/null &&
         make -j"$jobs" >/dev/null && make install >/dev/null)
     rm -rf "$work"
     mark "$name"
@@ -78,7 +82,7 @@ if ! done_step moltenvk; then
     mark moltenvk
 fi
 
-autotools bison https://ftp.gnu.org/gnu/bison/bison-3.8.2.tar.xz \
+NATIVE=1 autotools bison https://ftp.gnu.org/gnu/bison/bison-3.8.2.tar.xz \
     9bba0214ccf7f1079c5d59210045227bcf619519840ebfa80cd3849cff5a5bf2 \
     --disable-nls
 
@@ -104,5 +108,13 @@ autotools gnutls https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.14.tar.
 autotools freetype https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz \
     93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5 \
     --without-harfbuzz --without-png --without-brotli --without-bzip2 --with-zlib=yes
+
+# A cross build runs Wine's sfnt2fon on the build machine, which needs a native FreeType.
+if [ "$cross" = 1 ]; then
+    NATIVE=1 PREFIX="$deps/native" autotools freetype-native \
+        https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz \
+        93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5 \
+        --without-harfbuzz --without-png --without-brotli --without-bzip2 --with-zlib=yes
+fi
 
 log "dependencies ready in $deps"
