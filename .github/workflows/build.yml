@@ -21,9 +21,6 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  HOMEBREW_NO_AUTO_UPDATE: "1"
-  HOMEBREW_NO_INSTALL_CLEANUP: "1"
-  HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   CCACHE_BASEDIR: ${{ github.workspace }}
   CCACHE_COMPILERCHECK: content
@@ -34,7 +31,7 @@ env:
 jobs:
   rust:
     name: rust crates
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,15 +60,24 @@ jobs:
         with:
           ref: ${{ inputs.tag }}
 
-      - name: Homebrew download cache
-        uses: actions/cache@v4
+      # The whole dependency prefix (toolchains and built libraries) is cached; it is
+      # rebuilt only when scripts/deps.sh changes.
+      - name: Restore dependencies
+        id: deps
+        uses: actions/cache/restore@v4
         with:
-          path: ~/Library/Caches/Homebrew/downloads
-          key: brew-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/deps.sh') }}
-          restore-keys: brew-${{ runner.os }}-${{ runner.arch }}-
+          path: build/deps
+          key: deps-${{ runner.arch }}-${{ hashFiles('scripts/deps.sh', 'scripts/lib.sh') }}
 
-      - name: Install dependencies
+      - name: Dependencies
         run: scripts/deps.sh
+
+      - name: Save dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/deps
+          key: deps-${{ runner.arch }}-${{ hashFiles('scripts/deps.sh', 'scripts/lib.sh') }}
 
       # Each run saves a new entry; a run restores the newest one from the same upstream
       # release first, then any. ccache hashes sources, so stale entries only miss.
@@ -86,9 +92,9 @@ jobs:
 
       - name: Build
         run: |
-          ccache -z
+          build/deps/bin/ccache -z
           scripts/build.sh
-          ccache -s
+          build/deps/bin/ccache -s
 
       - name: Save ccache
         if: always()
@@ -99,7 +105,7 @@ jobs:
 
       - name: Smoke test
         run: |
-          export WINEPREFIX="$RUNNER_TEMP/prefix" WINEDEBUG=-all
+          export WINEPREFIX="$RUNNER_TEMP/prefix" WINEDEBUG=-all DYLD_FALLBACK_LIBRARY_PATH="$PWD/build/deps/lib"
           build/dist/bin/wine --version
           build/dist/bin/wine wineboot --init
           build/dist/bin/wine cmd /c ver

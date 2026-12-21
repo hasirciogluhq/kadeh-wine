@@ -21,7 +21,8 @@ with our changes, built for x86_64 macOS (wow64, runs under Rosetta 2 on Apple s
 
 ## Build locally
 
-Needs an x86_64 Homebrew (`/usr/local`) on macOS.
+Needs an x86_64 macOS host (or shell) with Xcode command line tools and pkg-config. `deps.sh` puts toolchains
+and libraries into `build/deps` without Homebrew.
 
 ```sh
 scripts/deps.sh
@@ -34,7 +35,7 @@ build/dist/bin/wine --version
 ## CI and releases
 
 - `build.yml` runs on every push and PR on `macos-15-intel`: Rust tests and clippy, then the Wine build with ccache,
-  a `wineboot` smoke test and an artifact. ccache and Homebrew downloads are cached between runs.
+  a `wineboot` smoke test and an artifact. The dependency prefix and ccache are cached between runs.
 - Releases use release-please with Conventional Commits. Merging the release PR tags `vX.Y.Z` and uploads
   `kadeh-wine-vX.Y.Z-x86_64-apple-darwin.tar.gz` and its `.sha256` to the release.
 

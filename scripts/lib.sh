@@ -5,6 +5,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 src="$root/wine"
 obj="$root/build/obj"
 dist="$root/build/dist"
+deps="${KW_DEPS:-$root/build/deps}"
 cache="${KW_CACHE:-$root/.cache}"
 
 # toml_get KEY: a string value from upstream.toml.
@@ -16,10 +17,6 @@ log() {
     printf '==> %s\n' "$*" >&2
 }
 
-# Homebrew bison and flex: the macOS ones are too old for Wine.
-for tool in bison flex; do
-    if command -v brew >/dev/null 2>&1 && [ -d "$(brew --prefix "$tool" 2>/dev/null)/bin" ]; then
-        PATH="$(brew --prefix "$tool")/bin:$PATH"
-    fi
-done
+# Tools from scripts/deps.sh come first.
+PATH="$deps/bin:$deps/llvm-mingw/bin:$PATH"
 export PATH
