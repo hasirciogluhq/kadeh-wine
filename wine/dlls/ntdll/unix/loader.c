@@ -387,12 +387,23 @@ void prepend_dll_path(const char *path)
 static void set_dll_path(void)
 {
     char *p, *path = getenv( "WINEDLLPATH" );
+    /* kadeh: WINEDLLPATH_PREPEND is searched before Wine's own dlls, so a graphics
+     * backend (D3DMetal, DXMT, DXVK) can replace builtin d3d dlls without copies. */
+    char *pre = getenv( "WINEDLLPATH_PREPEND" );
     int i, count = 0;
 
     if (path) for (p = path, count = 1; *p; p++) if (*p == ':') count++;
+    if (pre) for (p = pre, count++; *p; p++) if (*p == ':') count++;
 
     dll_paths = malloc( (count + 2) * sizeof(*dll_paths) );
     count = 0;
+
+    if (pre)
+    {
+        pre = strdup(pre);
+        for (p = strtok( pre, ":" ); p; p = strtok( NULL, ":" )) dll_paths[count++] = strdup( p );
+        free( pre );
+    }
 
     if (!build_dir) dll_paths[count++] = dll_dir;
 
