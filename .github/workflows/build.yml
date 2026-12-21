@@ -1,0 +1,136 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to build and upload to
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}-${{ inputs.tag || 'branch' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+  UPSTREAM_URL_TEMPLATE: ${{ vars.UPSTREAM_URL_TEMPLATE }}
+  KW_CACHE: ${{ github.workspace }}/.cache
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_COMPILERCHECK: content
+  CCACHE_COMPRESS: "true"
+  CCACHE_MAXSIZE: 8G
+  CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime,file_stat_matches
+
+jobs:
+  rust:
+    name: rust crates
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace
+
+  wine:
+    name: wine (x86_64 macOS, wow64)
+    runs-on: macos-15-intel
+    timeout-minutes: 330
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Homebrew download cache
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/Homebrew/downloads
+          key: brew-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/deps.sh') }}
+          restore-keys: brew-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        run: scripts/deps.sh
+
+      - name: Upstream source cache
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: upstream-${{ hashFiles('upstream.toml') }}
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.arch }}-${{ hashFiles('upstream.toml') }}-${{ hashFiles('patches/**', 'scripts/build.sh') }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ runner.arch }}-${{ hashFiles('upstream.toml') }}-${{ hashFiles('patches/**', 'scripts/build.sh') }}-
+            ccache-${{ runner.arch }}-${{ hashFiles('upstream.toml') }}-
+            ccache-${{ runner.arch }}-
+
+      - name: Fetch and patch
+        run: |
+          scripts/fetch.sh
+          scripts/patch.sh
+
+      - name: Build
+        run: |
+          ccache -z
+          scripts/build.sh
+          ccache -s
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.arch }}-${{ hashFiles('upstream.toml') }}-${{ hashFiles('patches/**', 'scripts/build.sh') }}-${{ github.run_id }}
+
+      - name: Smoke test
+        run: |
+          export WINEPREFIX="$RUNNER_TEMP/prefix" WINEDEBUG=-all
+          build/dist/bin/wine --version
+          build/dist/bin/wine wineboot --init
+          build/dist/bin/wine cmd /c ver
+          build/dist/bin/wineserver -k || true
+
+      - name: Package
+        env:
+          LABEL: ${{ inputs.tag || github.sha }}
+        run: scripts/package.sh "${LABEL}" out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kadeh-wine-x86_64-apple-darwin
+          path: out/
+          retention-days: 14
+
+      - name: Upload to release
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" out/* --clobber
