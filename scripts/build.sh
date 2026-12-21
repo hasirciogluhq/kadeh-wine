@@ -17,6 +17,7 @@ mkdir -p "$obj"
 cd "$obj"
 if [ ! -f Makefile ] || [ "${RECONFIGURE:-0}" = 1 ]; then
     log "configure"
+    # Xcode's clang by absolute path: llvm-mingw on PATH ships its own `clang`.
     "$src/configure" \
         --prefix="$dist" \
         --enable-archs=i386,x86_64 \
@@ -25,7 +26,6 @@ if [ ! -f Makefile ] || [ "${RECONFIGURE:-0}" = 1 ]; then
         --with-freetype \
         --with-gnutls \
         --with-mingw \
-        --with-opengl \
         --with-vulkan \
         --without-alsa \
         --without-capi \
@@ -44,8 +44,9 @@ if [ ! -f Makefile ] || [ "${RECONFIGURE:-0}" = 1 ]; then
         --without-v4l2 \
         --without-wayland \
         --without-x \
-        CC="${launcher}clang" \
-        CXX="${launcher}clang++" \
+        CC="${launcher}/usr/bin/clang" \
+        CXX="${launcher}/usr/bin/clang++" \
+        OBJC="${launcher}/usr/bin/clang" \
         CPPFLAGS="-I$deps/include" \
         LDFLAGS="-L$deps/lib" \
         x86_64_CC="${launcher}x86_64-w64-mingw32-clang" \
