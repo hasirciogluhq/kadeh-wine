@@ -1,6 +1,5 @@
-# Pinned upstream Wine source (LGPL). The download URL comes from the UPSTREAM_URL_TEMPLATE
-# environment variable (a GitHub Actions repository variable in CI); `{version}` in it is
-# replaced by `version`. The tarball must match `sha256`.
+# The vendor Wine source release that `wine/` is based on. The `upstream` branch holds that
+# source unmodified; scripts/import-upstream.sh imports a new release and updates this file.
 version = "26.3.0"
 sha256 = "ac99c8ca4b3848f3e81784135f023df266b61c2345726ea55a50b3e030dd6872"
 wine = "11.0"

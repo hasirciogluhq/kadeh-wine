@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-src="$root/build/src"
+src="$root/wine"
 obj="$root/build/obj"
 dist="$root/build/dist"
 cache="${KW_CACHE:-$root/.cache}"
