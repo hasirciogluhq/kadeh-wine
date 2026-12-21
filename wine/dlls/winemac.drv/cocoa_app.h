@@ -21,6 +21,7 @@
 #import <AppKit/AppKit.h>
 
 #include "macdrv_cocoa.h"
+#include "../../../crates/kadeh-winemac/include/kadeh_winemac.h"
 
 #define ERR(...) do { if (macdrv_err_on) LogError(__func__, __VA_ARGS__); } while (false)
 
@@ -64,7 +65,7 @@ enum {
     WineWindow* lastTargetWindow;
     WineWindow* mouseCaptureWindow;
     BOOL forceNextMouseMoveAbsolute;
-    double mouseMoveDeltaX, mouseMoveDeltaY;
+    KadehMouseAccum mouseAccum; /* kadeh: sub-pixel remainder of relative moves */
     NSUInteger unmatchedMouseDowns;
 
     NSTimeInterval lastScrollTime;

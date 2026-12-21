@@ -11,6 +11,8 @@
 #
 # Env: KW_RUNTIME (default kadeh-wine-dev), KADEH_HOME, KW_GPTK_DIR.
 source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/dylibs.sh"
+source "$(dirname "$0")/rust.sh"
 
 name="${KW_RUNTIME:-kadeh-wine-dev}"
 home="${KADEH_HOME:-$HOME/Library/Application Support/kadeh}"
@@ -25,16 +27,15 @@ if command -v ccache >/dev/null 2>&1; then
     export CCACHE_COMPILERCHECK="${CCACHE_COMPILERCHECK:-content}"
 fi
 
-log "make ${*:-all}"
-make -C "$obj" -j"$jobs" -s "$@"
-make -C "$obj" -s install-lib >/dev/null
-[ -e "$dist/bin/wine" ] || ln -s ../lib/wine/x86_64-unix/wine "$dist/bin/wine"
+build_rust
+# Wine's makefiles do not track the Rust library; relink winemac.so when it changed.
+so="$obj/dlls/winemac.drv/winemac.so"
+[ -f "$so" ] && [ "$winemac_lib" -nt "$so" ] && rm -f "$so"
 
-# Runtime libraries Wine dlopens by leaf name through DYLD_FALLBACK_LIBRARY_PATH (runtime lib/).
-dylibs=()
-for f in "$deps"/lib/lib{gnutls,nettle,hogweed,gmp,tasn1,freetype,MoltenVK}*.dylib; do
-    [ -f "$f" ] && dylibs+=("$f")
-done
+log "make ${*:-all}"
+make -C "$obj" -j"$jobs" -s "${rust_make_args[@]}" "$@"
+make -C "$obj" -s "${rust_make_args[@]}" install-lib >/dev/null
+[ -e "$dist/bin/wine" ] || ln -s ../lib/wine/x86_64-unix/wine "$dist/bin/wine"
 
 find_gptk() {
     if [ -n "${KW_GPTK_DIR:-}" ]; then
@@ -53,7 +54,7 @@ if [ ! -d "$runtime" ]; then
     rm -rf "$stage"
     log "stage $stage"
     cp -c -R "$dist" "$stage"
-    cp -c -L "${dylibs[@]}" "$stage/lib/"
+    copy_runtime_dylibs "$stage/lib"
     gptk="$(find_gptk)"
     if [ -n "$gptk" ]; then
         log "D3DMetal from $gptk"
@@ -67,9 +68,7 @@ if [ ! -d "$runtime" ]; then
 else
     log "sync into $runtime"
     rsync -a --checksum "$dist/" "$runtime/"
-    # macOS openrsync exits 23 on symlinked source files with -L, so copy by hand.
-    for f in "${dylibs[@]}"; do
-        cmp -s "$f" "$runtime/lib/${f##*/}" || cp -L "$f" "$runtime/lib/"
-    done
+    # Wine dlopens these by leaf name through DYLD_FALLBACK_LIBRARY_PATH (runtime lib/).
+    copy_runtime_dylibs "$runtime/lib"
 fi
 log "runtime $name ready: $runtime"

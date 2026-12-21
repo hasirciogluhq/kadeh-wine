@@ -2,6 +2,7 @@
 # Configure and build wine/ out of tree in build/obj (wow64: i386 + x86_64 PE with llvm-mingw,
 # x86_64 unix), then install into build/dist. Needs scripts/deps.sh first. Uses ccache.
 source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/rust.sh"
 
 launcher=""
 if command -v ccache >/dev/null 2>&1; then
@@ -76,12 +77,14 @@ if [ ! -f Makefile ] || [ "${RECONFIGURE:-0}" = 1 ]; then
         i386_CC="${launcher}i686-w64-mingw32-clang"
 fi
 
+build_rust
+
 log "make -j$jobs"
-make -j"$jobs" -s
+make -j"$jobs" -s "${rust_make_args[@]}"
 
 log "install to $dist"
 rm -rf "$dist"
-make install -s >/dev/null
+make install -s "${rust_make_args[@]}" >/dev/null
 # The vendor tree installs the loader only as lib/wine/x86_64-unix/wine; kadeh starts bin/wine.
 [ -e "$dist/bin/wine" ] || ln -s ../lib/wine/x86_64-unix/wine "$dist/bin/wine"
 "$dist/bin/wine" --version

@@ -1301,12 +1301,17 @@ static NSString* WineLocalizedString(unsigned int stringID)
         {
             WineEventQueue* queue;
 
-            // Discard all pending mouse move events.
+            // Discard all pending mouse move events. kadeh: while the cursor is captured
+            // (clipped and hidden), keep relative moves; they are real motion that a game
+            // recentering the cursor every frame would otherwise lose.
+            macdrv_event_mask discard = event_mask_for_type(MOUSE_MOVED_ABSOLUTE);
+            if (!(self.clippingCursor && cursorHidden))
+                discard |= event_mask_for_type(MOUSE_MOVED_RELATIVE);
+
             [eventQueuesLock lock];
             for (queue in eventQueues)
             {
-                [queue discardEventsMatchingMask:event_mask_for_type(MOUSE_MOVED_RELATIVE) |
-                                                 event_mask_for_type(MOUSE_MOVED_ABSOLUTE)
+                [queue discardEventsMatchingMask:discard
                                        forWindow:nil];
                 [queue resetMouseEventPositions:pos];
             }
@@ -1475,10 +1480,17 @@ static NSString* WineLocalizedString(unsigned int stringID)
             macdrv_event* event;
             BOOL absolute;
 
+            // kadeh: while a game holds the cursor (clipped and hidden), every move is sent
+            // as a relative delta with its sub-pixel remainder kept, and moves around a warp
+            // are kept. Absolute moves would floor() the cursor position and lose slow motion.
+            BOOL captured = self.clippingCursor && cursorHidden;
+
             // If we recently warped the cursor (other than in our cursor-clipping
             // event tap), discard mouse move events until we see an event which is
             // later than that time.
-            if (lastSetCursorPositionTime)
+            if (captured)
+                lastSetCursorPositionTime = 0;
+            else if (lastSetCursorPositionTime)
             {
                 if ([anEvent timestamp] <= lastSetCursorPositionTime)
                     return;
@@ -1492,6 +1504,8 @@ static NSString* WineLocalizedString(unsigned int stringID)
                 absolute = TRUE;
                 forceNextMouseMoveAbsolute = FALSE;
             }
+            else if (captured)
+                absolute = FALSE;
             else
             {
                 // Send absolute move events if the cursor is in the interior of
@@ -1549,25 +1563,21 @@ static NSString* WineLocalizedString(unsigned int stringID)
                 event->mouse_moved.x = floor(point.x);
                 event->mouse_moved.y = floor(point.y);
 
-                mouseMoveDeltaX = 0;
-                mouseMoveDeltaY = 0;
+                kadeh_mouse_accum_reset(&mouseAccum);
             }
             else
             {
                 double scale = retina_on ? 2 : 1;
+                int dx, dy;
 
-                /* Add event delta to accumulated delta error */
-                /* deltaY is already flipped */
-                mouseMoveDeltaX += [anEvent deltaX];
-                mouseMoveDeltaY += [anEvent deltaY];
+                /* deltaY is already flipped. The accumulator keeps the remainder
+                   after integer truncation for the next event. */
+                kadeh_mouse_accum_push(&mouseAccum, [anEvent deltaX] * scale,
+                                       [anEvent deltaY] * scale, &dx, &dy);
 
                 event = macdrv_create_event(MOUSE_MOVED_RELATIVE, targetWindow);
-                event->mouse_moved.x = mouseMoveDeltaX * scale;
-                event->mouse_moved.y = mouseMoveDeltaY * scale;
-
-                /* Keep the remainder after integer truncation. */
-                mouseMoveDeltaX -= event->mouse_moved.x / scale;
-                mouseMoveDeltaY -= event->mouse_moved.y / scale;
+                event->mouse_moved.x = dx;
+                event->mouse_moved.y = dy;
             }
 
             if (event->type == MOUSE_MOVED_ABSOLUTE || event->mouse_moved.x || event->mouse_moved.y)
