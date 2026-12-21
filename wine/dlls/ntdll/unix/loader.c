@@ -384,12 +384,36 @@ void prepend_dll_path(const char *path)
         dll_path_maxlen = path_len;
 }
 
+/* kadeh: true when the program this process runs (main_argv[1], a unix or Windows path)
+ * has a file name listed in WINEDLLPATH_PREPEND_EXCLUDE (colon-separated, any case). */
+static BOOL prepend_excluded(void)
+{
+    const char *list = getenv( "WINEDLLPATH_PREPEND_EXCLUDE" ), *prog, *p, *name;
+    size_t len;
+
+    if (!list || !*list || main_argc < 2 || !(prog = main_argv[1])) return FALSE;
+    name = prog;
+    for (p = prog; *p; p++) if (*p == '/' || *p == '\\') name = p + 1;
+    len = strlen( name );
+    while (*list)
+    {
+        const char *end = strchr( list, ':' );
+        size_t n = end ? end - list : strlen( list );
+        if (n == len && !strncasecmp( list, name, n )) return TRUE;
+        if (!end) break;
+        list = end + 1;
+    }
+    return FALSE;
+}
+
 static void set_dll_path(void)
 {
     char *p, *path = getenv( "WINEDLLPATH" );
     /* kadeh: WINEDLLPATH_PREPEND is searched before Wine's own dlls, so a graphics
-     * backend (D3DMetal, DXMT, DXVK) can replace builtin d3d dlls without copies. */
-    char *pre = getenv( "WINEDLLPATH_PREPEND" );
+     * backend (D3DMetal, DXMT, DXVK) can replace builtin d3d dlls without copies.
+     * Programs in WINEDLLPATH_PREPEND_EXCLUDE (such as a launcher's web view, which
+     * may not run on that backend) keep Wine's own dlls. */
+    char *pre = prepend_excluded() ? NULL : getenv( "WINEDLLPATH_PREPEND" );
     int i, count = 0;
 
     if (path) for (p = path, count = 1; *p; p++) if (*p == ':') count++;
